@@ -12,6 +12,10 @@ declare (strict_types = 1);
 
 namespace think;
 
+use InvalidArgumentException;
+use RuntimeException;
+use think\lang\PluralRules;
+
 /**
  * 多语言管理类
  * @package think
@@ -247,6 +251,36 @@ class Lang
             $value = $this->lang[$range][strtolower($name)] ?? $name;
         }
 
+        if (is_array($value) && $this->isPluralValue($value)) {
+            if (!array_key_exists('count', $vars)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Plural language variable %s requires a count argument',
+                    $name
+                ));
+            }
+
+            $count = $vars['count'];
+            if (!is_int($count)) {
+                throw new InvalidArgumentException(sprintf(
+                    'The count argument for plural language variable %s must be an integer',
+                    $name
+                ));
+            }
+
+            $category = PluralRules::select($range, $count);
+            if (array_key_exists($category, $value)) {
+                $value = $value[$category];
+            } elseif (array_key_exists('other', $value)) {
+                $value = $value['other'];
+            } else {
+                throw new RuntimeException(sprintf(
+                    'Plural language variable %s is missing the %s and other categories',
+                    $name,
+                    $category
+                ));
+            }
+        }
+
         // 变量解析
         if (!empty($vars) && is_array($vars)) {
             /**
@@ -269,5 +303,19 @@ class Lang
         }
 
         return $value;
+    }
+
+    /**
+     * 判断语言值是否为复数形式数组。
+     */
+    private function isPluralValue(array $value): bool
+    {
+        foreach (['zero', 'one', 'two', 'few', 'many', 'other'] as $category) {
+            if (array_key_exists($category, $value)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

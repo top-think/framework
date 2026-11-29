@@ -331,6 +331,10 @@ if (!function_exists('jsonp')) {
 if (!function_exists('lang')) {
     /**
      * 获取语言变量值
+     *
+     * 复数语言值的变量中需传入整数 count：
+     * lang('cart.items', ['count' => 2])
+     *
      * @param string $name 语言变量名
      * @param array  $vars 动态变量值
      * @param string $lang 语言
