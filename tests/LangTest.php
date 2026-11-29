@@ -36,6 +36,8 @@ class LangTest extends TestCase
     public function testRussianPluralForms()
     {
         $lang = $this->createLang();
+        $lang->load($this->files[0], 'ru');
+        $lang->setLangSet('ru');
 
         $this->assertSame('1 товар', $lang->get('russian', ['count' => 1]));
         $this->assertSame('2 товара', $lang->get('russian', ['count' => 2]));
