@@ -299,6 +299,16 @@ class LangExtract extends Command
                 continue;
             }
 
+            $categories = PluralRules::categories($language);
+            if ($categories === ['other']) {
+                if (!$exists) {
+                    $messages[$item['key']] = $base;
+                } elseif (is_array($messages[$item['key']])) {
+                    $messages[$item['key']] = $messages[$item['key']]['other'] ?? $base;
+                }
+                continue;
+            }
+
             $forms = $exists && is_array($messages[$item['key']])
                 ? $messages[$item['key']]
                 : [];
@@ -307,7 +317,7 @@ class LangExtract extends Command
                 $base = $messages[$item['key']];
             }
 
-            foreach (PluralRules::categories($language) as $category) {
+            foreach ($categories as $category) {
                 if (!array_key_exists($category, $forms)) {
                     $forms[$category] = $base;
                 }
@@ -550,19 +560,55 @@ class LangExtract extends Command
      */
     private function phpArray(array $messages): string
     {
-        $lines = ['<?php', '', 'return ['];
+        return '<?php' . PHP_EOL . PHP_EOL
+            . 'return ' . $this->phpValue($messages, 0) . ';' . PHP_EOL;
+    }
 
-        foreach ($messages as $key => $value) {
-            if (is_int($key)) {
-                $lines[] = sprintf('    %s,', var_export($value, true));
-            } else {
-                $lines[] = sprintf('    %s => %s,', var_export($key, true), var_export($value, true));
+    private function phpValue(mixed $value, int $level): string
+    {
+        if (!is_array($value)) {
+            return var_export($value, true);
+        }
+
+        if ($value === []) {
+            return '[]';
+        }
+
+        $isList = true;
+        $index  = 0;
+        foreach (array_keys($value) as $key) {
+            if ($key !== $index++) {
+                $isList = false;
+                break;
             }
         }
 
-        $lines[] = '];';
+        $indent      = str_repeat('    ', $level);
+        $childIndent = $indent . '    ';
+        $entries     = [];
+        $keyWidth    = 0;
 
-        return implode(PHP_EOL, $lines) . PHP_EOL;
+        if (!$isList) {
+            foreach (array_keys($value) as $key) {
+                $keyWidth = max($keyWidth, mb_strwidth(var_export($key, true), 'UTF-8'));
+            }
+        }
+
+        foreach ($value as $key => $item) {
+            $exported = $this->phpValue($item, $level + 1);
+            if ($isList) {
+                $entries[] = $childIndent . $exported . ',';
+                continue;
+            }
+
+            $exportedKey = var_export($key, true);
+            $padding     = $keyWidth - mb_strwidth($exportedKey, 'UTF-8') + 1;
+            $entries[]   = $childIndent . $exportedKey . str_repeat(' ', $padding) . '=> ' . $exported . ',';
+        }
+
+        return '[' . PHP_EOL
+            . implode(PHP_EOL, $entries) . PHP_EOL
+            . $indent . ']';
     }
 
     private function resolvePath(string $path): string

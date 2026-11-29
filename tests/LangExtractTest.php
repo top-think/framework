@@ -7,16 +7,20 @@ use Mockery as m;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use think\App;
+use think\Config;
 use think\console\command\LangExtract;
+use think\Container;
 use think\lang\ExtractorManager;
 use think\lang\extractor\PhpExtractor;
 
 class LangExtractTest extends TestCase
 {
     private string $directory;
+    private ?Container $container = null;
 
     protected function setUp(): void
     {
+        $this->container = Container::getInstance();
         $this->directory = sys_get_temp_dir() . '/think-lang-extract-' . uniqid('', true);
         mkdir($this->directory);
     }
@@ -27,6 +31,7 @@ class LangExtractTest extends TestCase
             @unlink($file);
         }
         @rmdir($this->directory);
+        Container::setInstance($this->container);
         m::close();
     }
 
@@ -43,16 +48,84 @@ class LangExtractTest extends TestCase
         $command = new LangExtract();
         $command->setApp($app);
         $manager = (new ExtractorManager())->add(new PhpExtractor());
-        $method  = new ReflectionMethod($command, 'extractKeys');
-        $method->setAccessible(true);
+        $method  = $this->reflectionMethod($command, 'extractKeys');
 
         try {
             $method->invoke($command, [$plain, $plural], $manager);
-            $this->fail('普通调用和复数调用冲突时应抛出异常');
+            $this->fail('Conflicting normal and plural calls should throw an exception');
         } catch (InvalidArgumentException $exception) {
             $this->assertStringContainsString('items', $exception->getMessage());
             $this->assertStringContainsString('plain.php', $exception->getMessage());
             $this->assertStringContainsString('plural.php', $exception->getMessage());
         }
+    }
+
+    public function testSingleCategoryPluralMessageUsesPlainString()
+    {
+        $command = $this->createCommand('zh-cn');
+        $method  = $this->reflectionMethod($command, 'prepareLanguageFile');
+
+        $result = $method->invoke(
+            $command,
+            $this->directory . '/zh-cn.php',
+            [['key' => 'items', 'plural' => true, 'files' => []]],
+            'php',
+            'zh-cn'
+        );
+
+        $this->assertSame(
+            "<?php\n\nreturn [\n    'items' => 'items',\n];\n",
+            $result['content']
+        );
+    }
+
+    public function testPhpArrayUsesAlignedShortArraySyntax()
+    {
+        $command = new LangExtract();
+        $method  = $this->reflectionMethod($command, 'phpArray');
+
+        $this->assertSame(
+            "<?php\n\nreturn [\n"
+            . "    'short' => 1,\n"
+            . "    'long'  => [\n"
+            . "        'one'   => 2,\n"
+            . "        'other' => 3,\n"
+            . "    ],\n"
+            . "    'list'  => [\n"
+            . "        'a',\n"
+            . "        'b',\n"
+            . "    ],\n"
+            . "];\n",
+            $method->invoke($command, [
+                'short' => 1,
+                'long'  => ['one' => 2, 'other' => 3],
+                'list'  => ['a', 'b'],
+            ])
+        );
+    }
+
+    private function createCommand(string $defaultLanguage): LangExtract
+    {
+        $config = new Config();
+        $config->set(['default_lang' => $defaultLanguage], 'lang');
+
+        $app = m::mock(App::class)->makePartial();
+        $app->shouldReceive('get')->with('config')->andReturn($config);
+        Container::setInstance($app);
+
+        $command = new LangExtract();
+        $command->setApp($app);
+
+        return $command;
+    }
+
+    private function reflectionMethod(object $object, string $name): ReflectionMethod
+    {
+        $method = new ReflectionMethod($object, $name);
+        if (PHP_VERSION_ID < 80100) {
+            $method->setAccessible(true);
+        }
+
+        return $method;
     }
 }
