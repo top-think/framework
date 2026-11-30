@@ -53,6 +53,46 @@ final class LanguageFile
     }
 
     /**
+     * @return string[]
+     */
+    public static function discoverLanguages(string $directory): array
+    {
+        $languages = [];
+
+        foreach (is_dir($directory) ? scandir($directory) ?: [] : [] as $file) {
+            $path   = $directory . DIRECTORY_SEPARATOR . $file;
+            $format = pathinfo($file, PATHINFO_EXTENSION);
+
+            if (is_file($path)
+                && in_array($format, self::FORMATS, true)
+                && self::isValidLanguage(pathinfo($file, PATHINFO_FILENAME))
+            ) {
+                $language             = pathinfo($file, PATHINFO_FILENAME);
+                $languages[$language] = $language;
+                continue;
+            }
+
+            if (!is_dir($path) || !self::isValidLanguage($file)) {
+                continue;
+            }
+
+            foreach (scandir($path) ?: [] as $languageFile) {
+                if (is_file($path . DIRECTORY_SEPARATOR . $languageFile)
+                    && in_array(pathinfo($languageFile, PATHINFO_EXTENSION), self::FORMATS, true)
+                ) {
+                    $languages[$file] = $file;
+                    break;
+                }
+            }
+        }
+
+        $languages = array_values($languages);
+        usort($languages, 'strnatcasecmp');
+
+        return $languages;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public static function read(string $path, string $format): array

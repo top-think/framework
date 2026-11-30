@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace think\console\command;
 
+use InvalidArgumentException;
 use RuntimeException;
 use think\console\Command;
 use think\console\Input;
-use think\console\input\Argument;
 use think\console\input\Option;
 use think\console\Output;
 use think\lang\LanguageFile;
@@ -22,22 +22,68 @@ class LangPublish extends Command
     protected function configure()
     {
         $this->setName('lang:publish')
-            ->addArgument('lang', Argument::REQUIRED, 'Target language')
+            ->addOption('lang', null, Option::VALUE_REQUIRED, 'Target language')
+            ->addOption('all', null, Option::VALUE_NONE, 'Publish all existing languages under app/lang')
             ->addOption('prune', null, Option::VALUE_NONE, 'Remove messages no longer present in the framework source')
             ->setDescription('Publish framework language messages into app/lang');
     }
 
     protected function execute(Input $input, Output $output)
     {
-        $language = LanguageFile::validateLanguage((string) $input->getArgument('lang'));
-        $prune    = $input->hasOption('prune');
+        $writeAll  = $input->hasOption('all');
+        $writeLang = $input->hasOption('lang');
+        $prune     = $input->hasOption('prune');
+
+        if ($writeAll && $writeLang) {
+            throw new InvalidArgumentException('--all and --lang cannot be used together');
+        }
+
+        if (!$writeAll && !$writeLang) {
+            throw new InvalidArgumentException('Either --all or --lang must be specified');
+        }
 
         $sourcePath = $this->app->getThinkPath() . 'lang' . DIRECTORY_SEPARATOR . self::SOURCE_LANGUAGE . '.php';
         if (!is_file($sourcePath)) {
             throw new RuntimeException(sprintf('Framework language source not found: %s', $sourcePath));
         }
 
-        $source  = LanguageFile::read($sourcePath, 'php');
+        $source = LanguageFile::read($sourcePath, 'php');
+
+        if ($writeAll) {
+            $languages = LanguageFile::discoverLanguages($this->languageDirectory());
+            if (!$languages) {
+                throw new InvalidArgumentException('No language files found under app/lang to publish');
+            }
+        } else {
+            $languages = [
+                LanguageFile::validateLanguage((string) $input->getOption('lang')),
+            ];
+        }
+
+        $prepared = [];
+        foreach ($languages as $language) {
+            $prepared[] = $this->prepareLanguageFile($language, $source, $prune);
+        }
+
+        foreach ($prepared as $item) {
+            LanguageFile::write($item['path'], $item['content']);
+            $output->writeln(sprintf(
+                'Published framework language messages to %s (%d added, %d removed).',
+                $item['path'],
+                $item['added'],
+                $item['removed']
+            ));
+        }
+
+        return 0;
+    }
+
+    /**
+     * @param array<string, mixed> $source
+     * @return array{path: string, content: string, added: int, removed: int}
+     */
+    private function prepareLanguageFile(string $language, array $source, bool $prune): array
+    {
         $target  = $this->languagePath($language, 'think.php');
         $message = LanguageFile::read($target, 'php');
         $legacy  = LanguageFile::read($this->languageDirectory() . DIRECTORY_SEPARATOR . $language . '.php', 'php');
@@ -73,16 +119,13 @@ class LangPublish extends Command
         }
 
         ksort($message, SORT_NATURAL | SORT_FLAG_CASE);
-        LanguageFile::write($target, LanguageFile::encode($message, 'php'));
 
-        $output->writeln(sprintf(
-            'Published framework language messages to %s (%d added, %d removed).',
-            $target,
-            $added,
-            $removed
-        ));
-
-        return 0;
+        return [
+            'path'    => $target,
+            'content' => LanguageFile::encode($message, 'php'),
+            'added'   => $added,
+            'removed' => $removed,
+        ];
     }
 
     private function initialValue(string $key, mixed $value, string $language): mixed

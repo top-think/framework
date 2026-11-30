@@ -63,15 +63,16 @@ class LangExtract extends Command
 
         if ($writeAll) {
             $languageFiles = $this->discoverLanguageFiles();
+            $languages     = LanguageFile::discoverLanguages($this->languageDirectory());
 
-            if (!$languageFiles) {
+            if (!$languages) {
                 throw new InvalidArgumentException('No language files found under app/lang to update');
             }
 
             $format     = $writeFormat
                 ? LanguageFile::normalizeFormat((string) $input->getOption('format'))
                 : $this->detectLanguageFormat($languageFiles);
-            $allTargets = $this->languageTargets($languageFiles, $format);
+            $allTargets = $this->languageTargets($languages, $format, $languageFiles);
         } else {
             $format   = $writeFormat
                 ? LanguageFile::normalizeFormat((string) $input->getOption('format'))
@@ -448,31 +449,43 @@ class LangExtract extends Command
     }
 
     /**
+     * @param string[] $languages
      * @param array<int, array{language: string, path: string, format: string, legacy: bool}> $languageFiles
      * @return array<int, array{language: string, path: string, format: string}>
      */
-    private function languageTargets(array $languageFiles, string $format): array
+    private function languageTargets(array $languages, string $format, array $languageFiles): array
     {
-        $targets = [];
+        $existingFormats = [];
+        $existingPaths   = [];
 
         foreach ($languageFiles as $file) {
-            if (!$file['legacy'] && $file['format'] !== $format) {
+            if (!$file['legacy']) {
+                $existingFormats[$file['language']][] = $file['format'];
+                $existingPaths[$file['language']][$file['format']] = $file['path'];
+            }
+        }
+
+        $targets = [];
+
+        foreach ($languages as $language) {
+            if (isset($existingFormats[$language]) && !in_array($format, $existingFormats[$language], true)) {
+                $existingFormat = $existingFormats[$language][0];
                 throw new InvalidArgumentException(sprintf(
                     'Language file %s has format .%s, which does not match the specified format %s',
-                    $this->relativePath($file['path']),
-                    $file['format'],
+                    $this->relativePath($existingPaths[$language][$existingFormat]),
+                    $existingFormat,
                     $format
                 ));
             }
 
-            $targets[$file['language']] = [
-                'language' => $file['language'],
-                'path'     => $this->languagePath($file['language'], 'app.' . $format),
+            $targets[] = [
+                'language' => $language,
+                'path'     => $this->languagePath($language, 'app.' . $format),
                 'format'   => $format,
             ];
         }
 
-        return array_values($targets);
+        return $targets;
     }
 
     private function resolveOutputPath(Input $input, string $format, string $language): string

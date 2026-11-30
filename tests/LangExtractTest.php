@@ -59,6 +59,15 @@ class LangExtractTest extends TestCase
         }
     }
 
+    public function testLanguageAndAllAreOptions()
+    {
+        $definition = (new LangExtract())->getDefinition();
+
+        $this->assertTrue($definition->hasOption('lang'));
+        $this->assertTrue($definition->hasOption('all'));
+        $this->assertFalse($definition->hasArgument('lang'));
+    }
+
     public function testSingleCategoryPluralMessageUsesPlainString()
     {
         $command = $this->createCommand('zh-cn');
@@ -157,7 +166,7 @@ class LangExtractTest extends TestCase
     public function testAllTargetsUseNestedAppFiles()
     {
         $command = $this->createCommand('zh-cn');
-        $targets = $this->reflectionMethod($command, 'languageTargets')->invoke($command, [
+        $files   = [
             [
                 'language' => 'ru',
                 'path'     => $this->directory . '/app/lang/ru.php',
@@ -170,7 +179,13 @@ class LangExtractTest extends TestCase
                 'format'   => 'php',
                 'legacy'   => false,
             ],
-        ], 'php');
+        ];
+        $targets = $this->reflectionMethod($command, 'languageTargets')->invoke(
+            $command,
+            ['ru'],
+            'php',
+            $files
+        );
 
         $this->assertSame([
             [
@@ -179,6 +194,21 @@ class LangExtractTest extends TestCase
                 'format'   => 'php',
             ],
         ], $targets);
+    }
+
+    public function testDiscoversLanguagesFromAnySupportedLanguageFile()
+    {
+        mkdir($this->directory . '/app/lang/ru', 0755, true);
+        mkdir($this->directory . '/app/lang/en', 0755, true);
+        mkdir($this->directory . '/app/lang/empty', 0755, true);
+        file_put_contents($this->directory . '/app/lang/ru/think.php', '<?php return [];');
+        file_put_contents($this->directory . '/app/lang/en/custom.json', '{}');
+        file_put_contents($this->directory . '/app/lang/de.php', '<?php return [];');
+        file_put_contents($this->directory . '/app/lang/ignored.txt', 'not a language file');
+
+        $languages = LanguageFile::discoverLanguages($this->directory . '/app/lang');
+
+        $this->assertSame(['de', 'en', 'ru'], $languages);
     }
 
     private function createCommand(string $defaultLanguage): LangExtract
