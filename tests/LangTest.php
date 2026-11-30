@@ -3,9 +3,11 @@
 namespace think\tests;
 
 use InvalidArgumentException;
+use Mockery as m;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use think\App;
+use think\Config;
 use think\Lang;
 
 class LangTest extends TestCase
@@ -14,12 +16,19 @@ class LangTest extends TestCase
      * @var string[]
      */
     private array $files = [];
+    private array $directories = [];
 
     protected function tearDown(): void
     {
         foreach ($this->files as $file) {
             @unlink($file);
         }
+
+        foreach ($this->directories as $directory) {
+            $this->removeDirectory($directory);
+        }
+
+        m::close();
     }
 
     public function testPluralTranslationAndInterpolation()
@@ -85,6 +94,51 @@ class LangTest extends TestCase
         $this->assertSame('2 group items', $lang->get('group.items', ['count' => 2]));
     }
 
+    public function testLanguageDirectoryLoadsAllFilesWithExpectedPrecedence()
+    {
+        $root = $this->createDirectory();
+        $app = $root . '/app/';
+        $langDirectory = $app . 'lang/ru';
+        mkdir($langDirectory, 0755, true);
+
+        $this->writeLanguageFile($app . 'lang/ru.php', [
+            'legacy' => 'legacy',
+            'shared' => 'legacy',
+        ]);
+        $this->writeLanguageFile($langDirectory . '/app.php', [
+            'app'    => 'app',
+            'shared' => 'directory',
+        ]);
+        $this->writeLanguageFile($langDirectory . '/think.php', [
+            'think' => 'think',
+        ]);
+        file_put_contents($langDirectory . '/extra.json', '{"extra":"json"}');
+        $this->writeLanguageFile($root . '/extension.php', [
+            'extended' => 'extension',
+            'shared'   => 'extension',
+        ]);
+
+        $config = m::mock(Config::class);
+        $config->shouldReceive('get')
+            ->with('lang.extend_list', [])
+            ->andReturn(['ru' => [$root . '/extension.php']]);
+
+        $application = m::mock(App::class);
+        $application->shouldReceive('getAppPath')->andReturn($app);
+        $application->shouldReceive('getThinkPath')->andReturn($root . '/think/');
+        $application->shouldReceive('get')->with('config')->andReturn($config);
+
+        $lang = new Lang($application, ['default_lang' => 'en']);
+        $lang->switchLangSet('ru');
+
+        $this->assertSame('legacy', $lang->get('legacy'));
+        $this->assertSame('app', $lang->get('app'));
+        $this->assertSame('think', $lang->get('think'));
+        $this->assertSame('json', $lang->get('extra'));
+        $this->assertSame('extension', $lang->get('extended'));
+        $this->assertSame('extension', $lang->get('shared'));
+    }
+
     private function createLang(array $config = []): Lang
     {
         $file = sys_get_temp_dir() . '/think-lang-' . uniqid('', true) . '.php';
@@ -122,5 +176,41 @@ class LangTest extends TestCase
         $lang->load($file);
 
         return $lang;
+    }
+
+    private function createDirectory(): string
+    {
+        $directory = sys_get_temp_dir() . '/think-lang-app-' . uniqid('', true);
+        mkdir($directory);
+        $this->directories[] = $directory;
+
+        return $directory;
+    }
+
+    private function writeLanguageFile(string $path, array $messages): void
+    {
+        file_put_contents($path, '<?php return ' . var_export($messages, true) . ';');
+    }
+
+    private function removeDirectory(string $directory): void
+    {
+        if (!is_dir($directory)) {
+            return;
+        }
+
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+
+        foreach ($files as $file) {
+            if ($file->isDir()) {
+                @rmdir($file->getPathname());
+            } else {
+                @unlink($file->getPathname());
+            }
+        }
+
+        @rmdir($directory);
     }
 }

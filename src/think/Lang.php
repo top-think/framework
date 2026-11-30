@@ -142,9 +142,10 @@ class Lang
             $this->app->getThinkPath() . 'lang' . DIRECTORY_SEPARATOR . $langset . '.php',
         ]);
 
-        // 加载应用语言包（支持多种类型）
-        $files = glob($this->app->getAppPath() . 'lang' . DIRECTORY_SEPARATOR . $langset . '.*');
-        $this->load($files);
+        // 加载应用语言包（兼容单文件和语言目录）
+        $langPath = $this->app->getAppPath() . 'lang' . DIRECTORY_SEPARATOR;
+        $this->load(glob($langPath . $langset . '.*'));
+        $this->load(glob($langPath . $langset . DIRECTORY_SEPARATOR . '*'));
 
         // 加载扩展（自定义）语言包
         $list = $this->app->config->get('lang.extend_list', []);

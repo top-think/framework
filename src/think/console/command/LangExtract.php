@@ -8,7 +8,6 @@ use InvalidArgumentException;
 use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use RuntimeException;
 use SplFileInfo;
 use think\console\Command;
 use think\console\Input;
@@ -17,6 +16,7 @@ use think\console\Output;
 use think\lang\ExtractorInterface;
 use think\lang\ExtractorManager;
 use think\lang\extractor\PhpExtractor;
+use think\lang\LanguageFile;
 use think\lang\PluralRules;
 
 /**
@@ -24,8 +24,6 @@ use think\lang\PluralRules;
  */
 class LangExtract extends Command
 {
-    private const FORMATS = ['php', 'json', 'yml', 'yaml'];
-
     protected function configure()
     {
         $this->setName('lang:extract')
@@ -33,8 +31,9 @@ class LangExtract extends Command
             ->addOption('exclude', null, Option::VALUE_REQUIRED | Option::VALUE_IS_ARRAY, 'Directory names or relative paths to exclude; may be specified multiple times')
             ->addOption('output', 'o', Option::VALUE_REQUIRED, 'Write to the specified language file')
             ->addOption('lang', null, Option::VALUE_REQUIRED, 'Target language')
-            ->addOption('all', null, Option::VALUE_NONE, 'Update all existing language files under app/lang')
+            ->addOption('all', null, Option::VALUE_NONE, 'Update app.<format> for all existing languages under app/lang')
             ->addOption('format', 'f', Option::VALUE_REQUIRED, 'Language file format: php, json, yml, or yaml; auto-detected when omitted')
+            ->addOption('prune', null, Option::VALUE_NONE, 'Remove messages that are no longer extracted')
             ->setDescription('Extract language keys used by lang() and registered extractors');
     }
 
@@ -43,6 +42,7 @@ class LangExtract extends Command
         $writeFormat = $input->hasOption('format');
         $writeAll    = $input->hasOption('all');
         $writeLang   = $input->hasOption('lang');
+        $prune       = $input->hasOption('prune');
 
         if ($writeAll && $writeLang) {
             throw new InvalidArgumentException('--all and --lang cannot be used together');
@@ -69,17 +69,17 @@ class LangExtract extends Command
             }
 
             $format     = $writeFormat
-                ? $this->normalizeFormat((string) $input->getOption('format'))
+                ? LanguageFile::normalizeFormat((string) $input->getOption('format'))
                 : $this->detectLanguageFormat($languageFiles);
             $allTargets = $this->languageTargets($languageFiles, $format);
         } else {
             $format   = $writeFormat
-                ? $this->normalizeFormat((string) $input->getOption('format'))
+                ? LanguageFile::normalizeFormat((string) $input->getOption('format'))
                 : $this->detectLanguageFormat();
             $language = $this->resolveLanguage($input);
         }
 
-        $this->assertFormatAvailable($format);
+        LanguageFile::assertFormatAvailable($format);
 
         $manager = $this->createExtractorManager();
         $paths   = $this->scanPaths($input);
@@ -98,17 +98,18 @@ class LangExtract extends Command
                     $target['path'],
                     $keys,
                     $format,
-                    $target['language']
+                    $target['language'],
+                    $prune
                 );
             }
 
             foreach ($prepared as $item) {
-                $this->writeLanguageFile($item['path'], $item['content']);
+                LanguageFile::write($item['path'], $item['content']);
             }
         } else {
             $outputPath = $this->resolveOutputPath($input, $format, $language);
-            $prepared   = $this->prepareLanguageFile($outputPath, $keys, $format, $language);
-            $this->writeLanguageFile($prepared['path'], $prepared['content']);
+            $prepared   = $this->prepareLanguageFile($outputPath, $keys, $format, $language, $prune);
+            LanguageFile::write($prepared['path'], $prepared['content']);
         }
 
         return 0;
@@ -283,18 +284,39 @@ class LangExtract extends Command
     /**
      * @param array<int, array{key: string, plural: bool, files: string[]}> $keys
      */
-    private function prepareLanguageFile(string $path, array $keys, string $format, string $language): array
+    private function prepareLanguageFile(string $path, array $keys, string $format, string $language, bool $prune = false): array
     {
-        $messages = $this->readLanguageFile($path, $format);
+        $messages = LanguageFile::read($path, $format);
         $default  = (string) config('lang.default_lang', 'zh-cn');
 
+        if ($prune) {
+            $current = [];
+            foreach ($keys as $item) {
+                $current[strtolower($item['key'])] = true;
+            }
+
+            foreach (array_keys($messages) as $key) {
+                if (!isset($current[strtolower((string) $key)])) {
+                    unset($messages[$key]);
+                }
+            }
+        }
+
+        $messageKeys = [];
+        foreach (array_keys($messages) as $key) {
+            $messageKeys[strtolower((string) $key)] = $key;
+        }
+
         foreach ($keys as $item) {
-            $exists = array_key_exists($item['key'], $messages);
+            $id     = strtolower($item['key']);
+            $key    = $messageKeys[$id] ?? null;
+            $exists = $key !== null;
             $base   = $language === $default ? $item['key'] : '';
 
             if (!$item['plural']) {
                 if (!$exists) {
                     $messages[$item['key']] = $base;
+                    $messageKeys[$id]       = $item['key'];
                 }
                 continue;
             }
@@ -303,18 +325,19 @@ class LangExtract extends Command
             if ($categories === ['other']) {
                 if (!$exists) {
                     $messages[$item['key']] = $base;
-                } elseif (is_array($messages[$item['key']])) {
-                    $messages[$item['key']] = $messages[$item['key']]['other'] ?? $base;
+                    $messageKeys[$id]       = $item['key'];
+                } elseif (is_array($messages[$key])) {
+                    $messages[$key] = $messages[$key]['other'] ?? $base;
                 }
                 continue;
             }
 
-            $forms = $exists && is_array($messages[$item['key']])
-                ? $messages[$item['key']]
+            $forms = $exists && is_array($messages[$key])
+                ? $messages[$key]
                 : [];
 
-            if ($exists && !is_array($messages[$item['key']])) {
-                $base = $messages[$item['key']];
+            if ($exists && !is_array($messages[$key])) {
+                $base = $messages[$key];
             }
 
             foreach ($categories as $category) {
@@ -323,17 +346,17 @@ class LangExtract extends Command
                 }
             }
 
-            $messages[$item['key']] = $forms;
+            if ($exists) {
+                $messages[$key] = $forms;
+            } else {
+                $messages[$item['key']] = $forms;
+                $messageKeys[$id]       = $item['key'];
+            }
         }
 
         ksort($messages, SORT_NATURAL | SORT_FLAG_CASE);
 
-        $content = match ($format) {
-            'php' => $this->phpArray($messages),
-            'json' => $this->json($messages),
-            'yml', 'yaml' => $this->yaml($messages),
-            default => throw new InvalidArgumentException(sprintf('Unsupported language file format: %s', $format)),
-        };
+        $content = LanguageFile::encode($messages, $format);
 
         return [
             'path'    => $path,
@@ -341,27 +364,9 @@ class LangExtract extends Command
         ];
     }
 
-    private function writeLanguageFile(string $path, string $content): void
-    {
-        $directory = dirname($path);
-        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
-            throw new InvalidArgumentException(sprintf('Unable to create language file directory: %s', $directory));
-        }
-
-        if (file_put_contents($path, $content) === false) {
-            throw new RuntimeException(sprintf('Unable to write language file: %s', $path));
-        }
-    }
-
     private function resolveLanguage(Input $input): string
     {
-        $language = (string) $input->getOption('lang');
-
-        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._@-]*$/', $language) || str_contains($language, '..')) {
-            throw new InvalidArgumentException(sprintf('Invalid language name: %s', $language));
-        }
-
-        return $language;
+        return LanguageFile::validateLanguage((string) $input->getOption('lang'));
     }
 
     private function detectLanguageFormat(?array $languageFiles = null): string
@@ -380,7 +385,7 @@ class LangExtract extends Command
     }
 
     /**
-     * @return array<int, array{language: string, path: string, format: string}>
+     * @return array<int, array{language: string, path: string, format: string, legacy: bool}>
      */
     private function discoverLanguageFiles(): array
     {
@@ -389,41 +394,69 @@ class LangExtract extends Command
 
         foreach (is_dir($directory) ? scandir($directory) ?: [] : [] as $file) {
             $path = $directory . DIRECTORY_SEPARATOR . $file;
-            if (!is_file($path)) {
+
+            if (is_file($path)) {
+                $format   = pathinfo($file, PATHINFO_EXTENSION);
+                $language = pathinfo($file, PATHINFO_FILENAME);
+
+                if (!in_array($format, LanguageFile::FORMATS, true)
+                    || !LanguageFile::isValidLanguage($language)
+                ) {
+                    continue;
+                }
+
+                $files[] = [
+                    'language' => $language,
+                    'path'     => $path,
+                    'format'   => $format,
+                    'legacy'   => true,
+                ];
                 continue;
             }
 
-            $format   = pathinfo($file, PATHINFO_EXTENSION);
-            $language = pathinfo($file, PATHINFO_FILENAME);
-
-            if (!in_array($format, self::FORMATS, true)
-                || $language === ''
-                || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._@-]*$/', $language)
-                || str_contains($language, '..')
-            ) {
+            if (!is_dir($path) || !LanguageFile::isValidLanguage($file)) {
                 continue;
             }
 
-            $files[] = [
-                'language' => $language,
-                'path'     => $path,
-                'format'   => $format,
-            ];
+            foreach (scandir($path) ?: [] as $languageFile) {
+                $languagePath = $path . DIRECTORY_SEPARATOR . $languageFile;
+                $format       = pathinfo($languageFile, PATHINFO_EXTENSION);
+
+                if (!is_file($languagePath)
+                    || pathinfo($languageFile, PATHINFO_FILENAME) !== 'app'
+                    || !in_array($format, LanguageFile::FORMATS, true)
+                ) {
+                    continue;
+                }
+
+                $files[] = [
+                    'language' => $file,
+                    'path'     => $languagePath,
+                    'format'   => $format,
+                    'legacy'   => false,
+                ];
+            }
         }
 
-        usort($files, static fn (array $left, array $right): int => strnatcasecmp($left['language'], $right['language']));
+        usort($files, static function (array $left, array $right): int {
+            return strnatcasecmp($left['language'], $right['language'])
+                ?: ((int) $left['legacy'] <=> (int) $right['legacy'])
+                ?: strnatcasecmp($left['path'], $right['path']);
+        });
 
         return $files;
     }
 
     /**
-     * @param array<int, array{language: string, path: string, format: string}> $languageFiles
+     * @param array<int, array{language: string, path: string, format: string, legacy: bool}> $languageFiles
      * @return array<int, array{language: string, path: string, format: string}>
      */
     private function languageTargets(array $languageFiles, string $format): array
     {
+        $targets = [];
+
         foreach ($languageFiles as $file) {
-            if ($file['format'] !== $format) {
+            if (!$file['legacy'] && $file['format'] !== $format) {
                 throw new InvalidArgumentException(sprintf(
                     'Language file %s has format .%s, which does not match the specified format %s',
                     $this->relativePath($file['path']),
@@ -431,40 +464,22 @@ class LangExtract extends Command
                     $format
                 ));
             }
+
+            $targets[$file['language']] = [
+                'language' => $file['language'],
+                'path'     => $this->languagePath($file['language'], 'app.' . $format),
+                'format'   => $format,
+            ];
         }
 
-        return $languageFiles;
-    }
-
-    private function normalizeFormat(string $format): string
-    {
-        $format = strtolower(trim($format));
-
-        if (!in_array($format, self::FORMATS, true)) {
-            throw new InvalidArgumentException(sprintf(
-                'Unsupported language file format: %s. Available formats: %s',
-                $format,
-                implode(', ', self::FORMATS)
-            ));
-        }
-
-        return $format;
-    }
-
-    private function assertFormatAvailable(string $format): void
-    {
-        if (($format === 'yml' || $format === 'yaml')
-            && (!function_exists('yaml_parse_file') || !function_exists('yaml_emit'))
-        ) {
-            throw new RuntimeException('The PHP yaml extension is required to read and write YAML language files');
-        }
+        return array_values($targets);
     }
 
     private function resolveOutputPath(Input $input, string $format, string $language): string
     {
         $path = $input->getOption('output');
         if (!is_string($path) || $path === '') {
-            return $this->languageDirectory() . DIRECTORY_SEPARATOR . $language . '.' . $format;
+            return $this->languagePath($language, 'app.' . $format);
         }
 
         if (str_starts_with($path, '=')) {
@@ -492,123 +507,10 @@ class LangExtract extends Command
         return rtrim($this->app->getAppPath(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'lang';
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function readLanguageFile(string $path, string $format): array
+    private function languagePath(string $language, string $file): string
     {
-        if (!is_file($path)) {
-            return [];
-        }
-
-        if ($format === 'php') {
-            $messages = include $path;
-            if (!is_array($messages)) {
-                throw new RuntimeException(sprintf('Language file must return an array: %s', $path));
-            }
-
-            return $messages;
-        }
-
-        if ($format === 'json') {
-            $messages = json_decode((string) file_get_contents($path), true);
-            if (!is_array($messages)) {
-                throw new RuntimeException(sprintf('Invalid language JSON file: %s', $path));
-            }
-
-            return $messages;
-        }
-
-        if ($format === 'yml' || $format === 'yaml') {
-            $messages = yaml_parse_file($path);
-            if (!is_array($messages)) {
-                throw new RuntimeException(sprintf('Invalid language YAML file: %s', $path));
-            }
-
-            return $messages;
-        }
-
-        return [];
-    }
-
-    private function json(array $messages): string
-    {
-        $content = json_encode(
-            $messages,
-            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
-        );
-
-        if ($content === false) {
-            throw new RuntimeException('Unable to encode JSON language file: ' . json_last_error_msg());
-        }
-
-        return $content . PHP_EOL;
-    }
-
-    private function yaml(array $messages): string
-    {
-        $content = yaml_emit($messages);
-        if (!is_string($content) || $content === '') {
-            throw new RuntimeException('Unable to generate YAML language file');
-        }
-
-        return $content;
-    }
-
-    /**
-     * @param array<string, mixed>|mixed[] $messages
-     */
-    private function phpArray(array $messages): string
-    {
-        return '<?php' . PHP_EOL . PHP_EOL
-            . 'return ' . $this->phpValue($messages, 0) . ';' . PHP_EOL;
-    }
-
-    private function phpValue(mixed $value, int $level): string
-    {
-        if (!is_array($value)) {
-            return var_export($value, true);
-        }
-
-        if ($value === []) {
-            return '[]';
-        }
-
-        $isList = true;
-        $index  = 0;
-        foreach (array_keys($value) as $key) {
-            if ($key !== $index++) {
-                $isList = false;
-                break;
-            }
-        }
-
-        $indent      = str_repeat('    ', $level);
-        $childIndent = $indent . '    ';
-        $entries     = [];
-        $keyWidth    = 0;
-
-        if (!$isList) {
-            foreach (array_keys($value) as $key) {
-                $keyWidth = max($keyWidth, mb_strwidth(var_export($key, true), 'UTF-8'));
-            }
-        }
-
-        foreach ($value as $key => $item) {
-            $exported = $this->phpValue($item, $level + 1);
-            if ($isList) {
-                $entries[] = $childIndent . $exported . ',';
-                continue;
-            }
-
-            $exportedKey = var_export($key, true);
-            $padding     = $keyWidth - mb_strwidth($exportedKey, 'UTF-8') + 1;
-            $entries[]   = $childIndent . $exportedKey . str_repeat(' ', $padding) . '=> ' . $exported . ',';
-        }
-
-        return '[' . PHP_EOL
-            . implode(PHP_EOL, $entries) . PHP_EOL
-            . $indent . ']';
+        return $this->languageDirectory() . DIRECTORY_SEPARATOR
+            . $language . DIRECTORY_SEPARATOR . $file;
     }
 
     private function resolvePath(string $path): string

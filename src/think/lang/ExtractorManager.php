@@ -30,13 +30,13 @@ final class ExtractorManager
 
         foreach ($extractor->fileExtensions() as $extension) {
             if (!is_string($extension)) {
-                throw new UnexpectedValueException(sprintf('提取器 %s 返回了非字符串文件后缀', $extractor::class));
+                throw new UnexpectedValueException(sprintf('Extractor %s returned a non-string file extension', $extractor::class));
             }
 
             $extension = strtolower(ltrim($extension, '.'));
 
             if ($extension === '') {
-                throw new UnexpectedValueException(sprintf('提取器 %s 返回了空文件后缀', $extractor::class));
+                throw new UnexpectedValueException(sprintf('Extractor %s returned an empty file extension', $extractor::class));
             }
 
             $this->extractors[$extension][] = $extractor;
@@ -73,7 +73,7 @@ final class ExtractorManager
             foreach ($extractor->extract($file) as $entry) {
                 if (!$entry instanceof ExtractedKey) {
                     throw new UnexpectedValueException(sprintf(
-                        '提取器 %s 必须返回 %s 实例',
+                        'Extractor %s must return instances of %s',
                         $extractor::class,
                         ExtractedKey::class
                     ));

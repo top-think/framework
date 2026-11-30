@@ -18,6 +18,7 @@ use think\console\command\Clear;
 use think\console\command\Help;
 use think\console\command\Help as HelpCommand;
 use think\console\command\LangExtract;
+use think\console\command\LangPublish;
 use think\console\command\Lists;
 use think\console\command\make\Command as MakeCommand;
 use think\console\command\make\Controller;
@@ -64,6 +65,7 @@ class Console
         'list'             => Lists::class,
         'clear'            => Clear::class,
         'lang:extract'     => LangExtract::class,
+        'lang:publish'     => LangPublish::class,
         'make:command'     => MakeCommand::class,
         'make:controller'  => Controller::class,
         'make:model'       => Model::class,
