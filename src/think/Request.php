@@ -1039,6 +1039,11 @@ class Request implements ArrayAccess
     {
         $contentType = $this->contentType();
         if ('application/x-www-form-urlencoded' == $contentType) {
+            // PHP 8.6 起 parse_str() 参数包含 NUL 字节会抛出 ValueError
+            // 这里保持 PHP 8.5 及之前的行为：在首个 NUL 字节处截断
+            if (false !== $pos = strpos($content, "\0")) {
+                $content = substr($content, 0, $pos);
+            }
             parse_str($content, $data);
             return $data;
         }

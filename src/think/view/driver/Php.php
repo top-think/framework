@@ -55,7 +55,9 @@ class Php implements TemplateHandlerInterface
     {
         $template = $this->getTemplateFile($template);
 
-        return is_file($template);
+        // PHP 8.6 起 is_file() 参数包含 NUL 字节会抛出 ValueError
+        // 这里保持 PHP 8.5 及之前的行为：包含 NUL 字节的路径视为文件不存在
+        return !str_contains($template, "\0") && is_file($template);
     }
 
     protected function getTemplateFile(string $template): string
@@ -63,7 +65,7 @@ class Php implements TemplateHandlerInterface
         if ('' == pathinfo($template, PATHINFO_EXTENSION)) {
             // 获取模板文件名
             $template = $this->parseTemplate($template);
-        } elseif (!is_file($template)) {
+        } elseif (str_contains($template, "\0") || !is_file($template)) {
             $path     = $this->config['view_path'] ?: $this->getViewPath($this->app->http->getName());
             $template = $path . $template;
         }
@@ -82,7 +84,7 @@ class Php implements TemplateHandlerInterface
         $template = $this->getTemplateFile($template);
 
         // 模板不存在 抛出异常
-        if (!is_file($template)) {
+        if (str_contains($template, "\0") || !is_file($template)) {
             throw new RuntimeException('template not exists:' . $template);
         }
 

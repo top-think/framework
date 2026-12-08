@@ -40,7 +40,9 @@ class File extends Response
      */
     protected function output($data)
     {
-        if (!$this->isContent && !is_file($data)) {
+        // PHP 8.6 起 is_file() 参数包含 NUL 字节会抛出 ValueError
+        // 这里保持 PHP 8.5 及之前的行为：包含 NUL 字节的路径视为文件不存在
+        if (!$this->isContent && (str_contains($data, "\0") || !is_file($data))) {
             throw new Exception('file not exists:' . $data);
         }
 

@@ -172,7 +172,9 @@ class Lang
         $lang = [];
 
         foreach ((array) $file as $name) {
-            if (is_file($name)) {
+            // PHP 8.6 起 is_file() 参数包含 NUL 字节会抛出 ValueError
+            // 这里保持 PHP 8.5 及之前的行为：包含 NUL 字节的路径视为文件不存在
+            if (!str_contains($name, "\0") && is_file($name)) {
                 $result = $this->parse($name);
                 $lang   = array_change_key_case($result) + $lang;
             }

@@ -376,8 +376,8 @@ class Url
             if (empty($rule) && isset($info['query'])) {
                 $rule = $this->route->getName($url, $checkDomain);
                 // 解析地址里面参数 合并到vars
-                parse_str($info['query'], $params);
-                $vars = array_merge($params, $vars);
+                $params = $this->parseQuery($info['query']);
+                $vars   = array_merge($params, $vars);
                 unset($info['query']);
             }
         }
@@ -408,8 +408,8 @@ class Url
 
             if (isset($info['query'])) {
                 // 解析地址里面参数 合并到vars
-                parse_str($info['query'], $params);
-                $vars = array_merge($params, $vars);
+                $params = $this->parseQuery($info['query']);
+                $vars   = array_merge($params, $vars);
             }
         }
 
@@ -438,7 +438,7 @@ class Url
         if (!empty($vars)) {
             // 添加参数
             if ($this->route->config('url_common_param')) {
-                $vars = http_build_query($vars);
+                $vars = http_build_query($this->normalizeQueryVars($vars));
                 $url .= $suffix . ($vars ? '?' . $vars : '') . $anchor;
             } else {
                 foreach ($vars as $var => $val) {
@@ -459,6 +459,50 @@ class Url
 
         // URL组装
         return $domain . rtrim($this->root, '/') . '/' . ltrim($url, '/');
+    }
+
+    /**
+     * 解析查询字符串
+     * PHP 8.6 起 parse_str() 参数包含 NUL 字节会抛出 ValueError
+     * 这里保持 PHP 8.5 及之前的行为：在首个 NUL 字节处截断
+     * @access protected
+     * @param  string $query 查询字符串
+     * @return array
+     */
+    protected function parseQuery(string $query): array
+    {
+        if (false !== $pos = strpos($query, "\0")) {
+            $query = substr($query, 0, $pos);
+        }
+
+        parse_str($query, $params);
+
+        return $params;
+    }
+
+    /**
+     * 将参数中的对象值转换为数组
+     * PHP 8.6 起 http_build_query() 直接传入对象值会触发弃用告警
+     * 使用 get_object_vars() 转换后结果与之前一致（仅公开属性）
+     * @access protected
+     * @param  array $vars 参数
+     * @return array
+     */
+    protected function normalizeQueryVars(array $vars): array
+    {
+        foreach ($vars as $key => $value) {
+            if (is_object($value)) {
+                $value = get_object_vars($value);
+            }
+
+            if (is_array($value)) {
+                $value = $this->normalizeQueryVars($value);
+            }
+
+            $vars[$key] = $value;
+        }
+
+        return $vars;
     }
 
     public function __toString()

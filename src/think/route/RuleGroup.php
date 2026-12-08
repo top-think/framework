@@ -86,7 +86,9 @@ class RuleGroup extends Rule
         $this->name   = trim($name, '/');
 
         if ($name && is_string($rule) || is_null($rule)) {
-            if ($rule && is_subclass_of($rule, Dispatch::class, false)) {
+            // PHP 8.6 起 is_subclass_of() 传入字符串且 $allow_string 为 false 会触发弃用告警
+            // 此处 $rule 只可能是字符串或 null，行为与之前保持一致（字符串不参与判断）
+            if ($rule && !is_string($rule) && is_subclass_of($rule, Dispatch::class, false)) {
                 $this->dispatcher($rule);
                 $this->rule = '';
             } else {
@@ -585,6 +587,11 @@ class RuleGroup extends Rule
         $vars = [];
         if (str_contains($bind, '?')) {
             [$bind, $query] = explode('?', $bind);
+            // PHP 8.6 起 parse_str() 参数包含 NUL 字节会抛出 ValueError
+            // 这里保持 PHP 8.5 及之前的行为：在首个 NUL 字节处截断
+            if (false !== $pos = strpos($query, "\0")) {
+                $query = substr($query, 0, $pos);
+            }
             parse_str($query, $vars);
         }
         return [$bind, $vars];

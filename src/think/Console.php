@@ -525,7 +525,8 @@ class Console
         $expr          = preg_replace_callback('{([^:]+|)}', function ($matches) {
             return preg_quote($matches[1]) . '[^:]*';
         }, $namespace);
-        $namespaces    = preg_grep('{^' . $expr . '}', $allNamespaces);
+        // PHP 8.6 起 preg_grep() 在 PCRE 出错时返回 false 而非数组
+        $namespaces    = preg_grep('{^' . $expr . '}', $allNamespaces) ?: [];
 
         if (empty($namespaces)) {
             $message = sprintf('There are no commands defined in the "%s" namespace.', $namespace);
@@ -566,9 +567,10 @@ class Console
             return preg_quote($matches[1]) . '[^:]*';
         }, $name);
 
-        $commands = preg_grep('{^' . $expr . '}', $allCommands);
+        // PHP 8.6 起 preg_grep() 在 PCRE 出错时返回 false 而非数组
+        $commands = preg_grep('{^' . $expr . '}', $allCommands) ?: [];
 
-        if (empty($commands) || count(preg_grep('{^' . $expr . '$}', $commands)) < 1) {
+        if (empty($commands) || count(preg_grep('{^' . $expr . '$}', $commands) ?: []) < 1) {
             if (false !== $pos = strrpos($name, ':')) {
                 $this->findNamespace(substr($name, 0, $pos));
             }

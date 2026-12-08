@@ -83,6 +83,12 @@ class Env implements ArrayAccess
 
     protected function getEnv(string $name, $default = null)
     {
+        // PHP 8.6 起 getenv() 参数包含 NUL 字节会抛出 ValueError
+        // 这里保持 PHP 8.5 及之前的行为：取不到环境变量时返回默认值
+        if (str_contains($name, "\0")) {
+            return $default;
+        }
+
         $result = getenv('PHP_' . $name);
 
         if (false === $result) {
