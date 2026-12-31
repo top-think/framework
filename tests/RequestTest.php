@@ -319,6 +319,27 @@ class RequestTest extends TestCase
         $this->assertEquals('app.php/user/profile', $request2->pathinfo());
     }
 
+    public function testPath()
+    {
+        $request = new Request();
+        $request->setPathinfo('user/profile.html');
+        $this->assertSame('user/profile', $request->path());
+
+        $request2 = new Request();
+        $request2->setPathinfo('user/profile.html');
+        $rule = m::mock(\think\route\Rule::class);
+        $rule->shouldReceive('config')->with('url_html_suffix')->andReturn(false);
+        $request2->setRule($rule);
+        $this->assertSame('user/profile.html', $request2->path());
+
+        $request3 = new Request();
+        $request3->setPathinfo('user/profile.json');
+        $rule2 = m::mock(\think\route\Rule::class);
+        $rule2->shouldReceive('config')->with('url_html_suffix')->andReturn('');
+        $request3->setRule($rule2);
+        $this->assertSame('user/profile', $request3->path());
+    }
+
     public function testUrl()
     {
         $request = new Request();

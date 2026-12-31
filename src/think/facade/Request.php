@@ -38,6 +38,7 @@ use think\route\Rule;
  * @method static string rootUrl() 获取URL访问根目录
  * @method static \think\Request setPathinfo(string $pathinfo) 设置当前请求的pathinfo
  * @method static string pathinfo() 获取当前请求URL的pathinfo信息（含URL后缀）
+ * @method static string path() 获取当前请求URL的pathinfo信息（不含URL后缀）
  * @method static string ext() 当前URL的访问后缀
  * @method static int|float time(bool $float = false) 获取当前请求的时间
  * @method static string type() 当前请求的资源类型

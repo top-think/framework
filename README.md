@@ -18,11 +18,11 @@
 
 > ThinkPHP8 的运行环境要求 PHP8.0+
 
-现在开始，你可以使用官方提供的[ThinkChat](https://chat.topthink.com/)，让你在学习 ThinkPHP 的旅途中享受私人 AI 助理服务！
+现在开始，你可以使用官方提供的[ThinkPHP专家助理](https://chat.topthink.com/)，让你在学习 ThinkPHP 的旅途中享受私人 AI 助理服务！
 
-[![](https://www.topthink.com/uploads/assistant/20230630/4d1a3f0ad2958b49bb8189b7ef824cb0.png)](https://chat.topthink.com/)
+ThinkPHP 生态服务由[顶想云](https://www.topthink.com)（TOPThink Cloud）提供，现已全面转型为企业AI智能体组织化落地解决方案服务提供商，并提供全栈自研的企业AI底座，通过 ThinkAI（模型层）、ThinkWiki（知识层）、ThinkBot（应用层）和 ThinkChat（组织层），打通模型、知识、业务与组织协作。
 
-ThinkPHP 生态服务由[顶想云](https://www.topthink.com)（TOPThink Cloud）提供，为生态提供专业的开发者服务和价值之选。
+[![](https://www.thinkphp.cn/uploads/images/20261231/983e8c0a24ff0bc1d95b7d6eb61ff9ea.png)](https://www.topthink.com/)
 
 ## 文档
 
@@ -31,13 +31,6 @@ ThinkPHP 生态服务由[顶想云](https://www.topthink.com)（TOPThink Cloud�
 基于官方手册的数据训练和提供精准解答服务
 [官方专家智能体](https://chat.topthink.com/chat/eorole)
 
-## 赞助商
-
-全新的[赞助计划](https://www.thinkphp.cn/sponsor)可以让你通过我们的网站、手册、欢迎页及 GIT 仓库获得巨大曝光，同时提升企业的品牌声誉，也更好保障 ThinkPHP 的可持续发展。
-
-[![](https://www.thinkphp.cn/sponsor/special.svg)](https://www.thinkphp.cn/sponsor/special)
-
-[![](https://www.thinkphp.cn/sponsor.svg)](https://www.thinkphp.cn/sponsor)
 
 ## 安装
 
