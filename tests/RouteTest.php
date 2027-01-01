@@ -356,6 +356,34 @@ class RouteTest extends TestCase
         $this->assertIsArray($names);
     }
 
+    public function testGroupLeadingVariableAndHyphenPrefix()
+    {
+        $this->route->group('list-<category>', function () {
+            $this->route->get('index', function ($category) {
+                return 'list-' . $category;
+            });
+        })->namespace('app\\index\\controller');
+
+        $this->route->group('<category>', function () {
+            $this->route->get('index', function ($category) {
+                return 'cat-' . $category;
+            });
+        })->namespace('app\\index\\controller');
+
+        $this->route->get('other/hello', function () {
+            return 'other-hello';
+        });
+
+        $response = $this->route->dispatch($this->makeRequest('list-books/index'));
+        $this->assertEquals('list-books', $response->getContent());
+
+        $response = $this->route->dispatch($this->makeRequest('news/index'));
+        $this->assertEquals('cat-news', $response->getContent());
+
+        $response = $this->route->dispatch($this->makeRequest('other/hello'));
+        $this->assertEquals('other-hello', $response->getContent());
+    }
+
     public function testGroupWithVariables()
     {
         // 测试分组内包含变量的路由
