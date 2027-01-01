@@ -228,6 +228,10 @@ class RuleGroup extends Rule
         }
 
         $miss = $this->getMissRule($method);
+        if (($this->bind || $miss) && !$this->matchesGroupPrefix(str_replace('|', '/', $url), false)) {
+            return false;
+        }
+
         if ($this->bind) {
             // 检查分组绑定
             return $this->checkBind($request, $url, $option, $miss);
@@ -258,6 +262,18 @@ class RuleGroup extends Rule
             }
         }
 
+        return $this->matchesGroupPrefix($url, true);
+    }
+
+    /**
+     * Match group URL prefix
+     * @access protected
+     * @param  string $url Normalized URL
+     * @param  bool   $allowDynamic Allow leading placeholder or hyphen prefix
+     * @return bool
+     */
+    protected function matchesGroupPrefix(string $url, bool $allowDynamic): bool
+    {
         if ($this->fullName) {
             $pos = strpos($this->fullName, '<');
 
@@ -268,7 +284,15 @@ class RuleGroup extends Rule
             }
 
             if ($str && 0 !== stripos($url . '/', $str . '/')) {
-                return false;
+                if (!$allowDynamic || false === $pos) {
+                    return false;
+                }
+
+                if (0 === $pos) {
+                    return true;
+                }
+
+                return '-' === $this->fullName[$pos - 1] && 0 === stripos($url, substr($this->fullName, 0, $pos));
             }
         }
 
